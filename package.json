@@ -1,0 +1,15 @@
+{
+  "name": "lz3",
+  "version": "1.0.0",
+  "description": "Measure the code you could delete: over-engineering auditor with a lean score, debt ledger, pre-build ladder, web studio and MCP server. Zero dependencies.",
+  "main": "src/lz3.js",
+  "bin": { "lz3": "src/cli.js" },
+  "scripts": {
+    "test": "node test/lz3.test.js",
+    "start": "node src/cli.js serve",
+    "audit": "node src/cli.js audit ."
+  },
+  "keywords": ["code-quality", "dead-code", "yagni", "ai-agent", "mcp", "static-analysis"],
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}
