@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LZ-3 — measure the code you could delete</title>
+<style>
+  :root { color-scheme: light dark; --accent:#0a7d4f; --muted:#888; --border:#8884; }
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 920px; padding: 24px 16px 64px; line-height: 1.5; }
+  h1 { margin-bottom: 0; } .tag { color: var(--muted); margin-top: 4px; }
+  .card { border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 16px 0; }
+  textarea, input[type=text] { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: inherit; }
+  textarea { min-height: 180px; font-family: ui-monospace, monospace; font-size: 13px; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; margin: 8px 8px 0 0; }
+  button.ghost { background: transparent; color: inherit; border-color: var(--border); }
+  .score { font-size: 56px; font-weight: 800; color: var(--accent); line-height: 1; }
+  .finding { border-left: 4px solid var(--border); padding: 6px 12px; margin: 10px 0; }
+  .finding.high { border-color: #c0392b; } .finding.medium { border-color: #d48806; } .finding.low { border-color: #888; }
+  .where { color: var(--muted); font-family: ui-monospace, monospace; font-size: 13px; }
+  .row { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  ol li { margin: 6px 0; } .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>LZ-3</h1>
+<p class="tag">Measure the code you could delete. Everything runs locally in your browser — nothing is uploaded.</p>
+
+<div class="card">
+  <h2>1. Audit code</h2>
+  <p class="muted">Pick a project folder, or paste one file below.</p>
+  <input type="file" id="folder" webkitdirectory multiple>
+  <p><input type="text" id="filename" value="pasted.js" aria-label="File name for pasted code"></p>
+  <textarea id="code" placeholder="Paste code here…"></textarea>
+  <div>
+    <button id="audit">Audit</button>
+    <button id="sample" class="ghost">Load a bloated sample</button>
+  </div>
+  <div id="result"></div>
+</div>
+
+<div class="card">
+  <h2>2. Before you build it — the ladder</h2>
+  <input type="text" id="task" placeholder="e.g. add a date picker to the form">
+  <div><button id="ladder">Check the ladder</button></div>
+  <div id="ladderResult"></div>
+</div>
+
+<p class="muted">Static scan only: findings are candidates to verify, not proof. Public APIs and dynamic dispatch are invisible here.</p>
+
+<script src="lz3.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let folderFiles = [];
+
+$('folder').addEventListener('change', async e => {
+  folderFiles = [];
+  for (const f of e.target.files) {
+    if (f.size > 1024 * 1024) continue;
+    if (/(node_modules|\.git)\//.test(f.webkitRelativePath)) continue;
+    folderFiles.push({ path: f.webkitRelativePath || f.name, content: await f.text() });
+  }
+  $('result').innerHTML = '<p class="muted">' + folderFiles.length + ' files loaded. Press Audit.</p>';
+});
+
+const SAMPLE = [
+  '// TODO: refactor this someday',
+  'export function formatUserName(user) {',
+  '  return formatName(user);',
+  '}',
+  'function formatName(user) {',
+  '  try { return user.first + " " + user.last; } catch (e) {}',
+  '}',
+  'export function neverUsedAnywhere(x) {',
+  '  const a = x * 2;',
+  '  const b = a + 1;',
+  '  const c = b * 3;',
+  '  return c;',
+  '}',
+  '// const oldThing = computeOld();',
+  '// if (oldThing) { return oldThing; }',
+  '// return fallbackValue;',
+  'function totalA(items) {',
+  '  let sum = 0;',
+  '  for (const item of items) {',
+  '    if (item.active) {',
+  '      sum += item.price * item.qty;',
+  '    }',
+  '  }',
+  '  return sum;',
+  '}',
+  'function totalB(items) {',
+  '  let sum = 0;',
+  '  for (const item of items) {',
+  '    if (item.active) {',
+  '      sum += item.price * item.qty;',
+  '    }',
+  '  }',
+  '  return sum;',
+  '}'
+].join('\n');
+
+$('sample').onclick = () => { folderFiles = []; $('filename').value = 'sample.js'; $('code').value = SAMPLE; };
+
+$('audit').onclick = () => {
+  const files = folderFiles.length ? folderFiles
+    : [{ path: $('filename').value || 'pasted.js', content: $('code').value }];
+  if (!files[0].content && !folderFiles.length) {
+    $('result').innerHTML = '<p class="muted">Paste some code or pick a folder first.</p>';
+    return;
+  }
+  const r = LZ3.analyze(files);
+  let html = '<div class="row"><div class="score">' + r.score + '</div><div>' +
+    '<strong>' + esc(r.grade) + '</strong> · ' + r.files + ' code files · ' + r.codeLines +
+    ' code lines · ~' + r.removableLines + ' removable<br>' + esc(r.verdict) + '</div></div>';
+  for (const f of r.findings) {
+    html += '<div class="finding ' + f.severity + '"><strong>' + esc(f.kind) + '</strong> ' +
+      '<span class="where">' + esc(f.path + (f.line ? ':' + f.line : '')) + '</span><br>' + esc(f.message) + '</div>';
+  }
+  if (!r.findings.length) html += '<p>No findings. Ship it.</p>';
+  $('result').innerHTML = html;
+};
+
+$('ladder').onclick = () => {
+  const files = folderFiles.length ? folderFiles
+    : ($('code').value ? [{ path: $('filename').value || 'pasted.js', content: $('code').value }] : []);
+  const r = LZ3.ladder($('task').value, files);
+  let html = '<ol>' + r.steps.map(s =>
+    '<li><strong>' + esc(s.question) + '</strong><br>' + esc(s.answer) + '</li>').join('') + '</ol>';
+  if (r.matches.length) {
+    html += '<p>Possible existing matches:</p><ul>' + r.matches.map(m =>
+      '<li><code>' + esc(m.name) + '</code> — ' + esc(m.path) + ':' + m.line + '</li>').join('') + '</ul>';
+  }
+  html += '<p><strong>Recommendation:</strong> ' + esc(r.recommendation) + '</p>';
+  $('ladderResult').innerHTML = html;
+};
+</script>
+</body>
+</html>
